@@ -54,6 +54,8 @@
   #form-error { min-height: 1.5em; color: #ffbec5 }
   .footer { display: flex; justify-content: end; gap: .5rem }
   :focus-visible { outline: 3px solid #c4aaff; outline-offset: 3px }
+  body.gamepad-mode :focus { outline: 3px solid var(--accent); outline-offset: 4px; box-shadow: 0 0 0 7px #bdf78522 }
+  #controls { color: var(--muted); margin-top: 1rem; font-size: .9rem }
 </style>
 <main>
   <header>
@@ -61,6 +63,7 @@
     <button type="button" class="primary" data-add>＋ 添加游戏</button>
   </header>
   <p id="status" role="status"></p>
+  <p id="controls" hidden>十字键 / 左摇杆：选择 · A：确认 · B：返回。输入文字时请使用键盘或 Steam 屏幕键盘。</p>
   <section id="empty" hidden>
     <h2>游戏库还是空的</h2>
     <p>添加云游戏网址，就能在这里启动游戏。</p>
@@ -81,6 +84,16 @@
     </div>
   </form>
 </dialog>
+<dialog id="delete-dialog" aria-labelledby="delete-title">
+  <form method="dialog">
+    <h2 id="delete-title">删除游戏</h2>
+    <p id="delete-message"></p>
+    <div class="footer">
+      <button value="cancel" autofocus>取消</button>
+      <button value="delete">删除</button>
+    </div>
+  </form>
+</dialog>
 <!-- library-seed -->
 <script>
   const key = 'cloud-game-shell.library.v1';
@@ -93,9 +106,27 @@
   const validId = /^[A-Za-z0-9_-]+$/;
   const dialog = document.querySelector('#dialog');
   const formError = document.querySelector('#form-error');
+  const deleteDialog = document.querySelector('#delete-dialog');
+  let pendingDelete = null;
+  let returnFocus = null;
   let games = [];
 
+  function rememberFocus() { returnFocus = document.activeElement; }
+  function restoreFocus() {
+    const target = returnFocus?.isConnected ? returnFocus : document.querySelector('[data-add]');
+    target?.focus();
+  }
+  dialog.addEventListener('close', restoreFocus);
+  deleteDialog.addEventListener('close', () => {
+    if (deleteDialog.returnValue === 'delete' && pendingDelete) {
+      save(games.filter(entry => entry.id !== pendingDelete.id));
+    }
+    pendingDelete = null;
+    restoreFocus();
+  });
+
   function openEditor(game) {
+    rememberFocus();
     form.reset();
     formError.textContent = '';
     gameId.readOnly = Boolean(game);
@@ -155,7 +186,11 @@
       const remove = document.createElement('button');
       remove.textContent = '删除';
       remove.onclick = () => {
-        if (confirm('删除「' + game.title + '」？')) save(games.filter(entry => entry.id !== game.id));
+        rememberFocus();
+        pendingDelete = game;
+        deleteDialog.returnValue = 'cancel';
+        document.querySelector('#delete-message').textContent = '删除「' + game.title + '」？';
+        deleteDialog.showModal();
       };
       actions.append(launch, edit, remove);
       details.append(heading, flag, actions);
@@ -223,5 +258,77 @@
   };
 
   render();
+
+  // Poll standard-mapped controllers so Steam Input can also use gamepad output.
+  const controls = document.querySelector('#controls');
+  let held = new Set();
+  let repeatDirection = '';
+  let repeatAt = 0;
+  let activePad = null;
+  function focusTargets() {
+    const scope = document.querySelector('dialog[open]') || document;
+    return [...scope.querySelectorAll('button, a[href], input')].filter(element =>
+      !element.disabled && element.getClientRects().length > 0);
+  }
+  function focusElement(element) {
+    element.focus({ preventScroll: true });
+    element.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+  }
+  function moveFocus(direction) {
+    const targets = focusTargets();
+    const current = document.activeElement;
+    if (!targets.includes(current)) { if (targets[0]) focusElement(targets[0]); return; }
+    const origin = current.getBoundingClientRect();
+    const horizontal = direction === 'left' || direction === 'right';
+    const sign = direction === 'left' || direction === 'up' ? -1 : 1;
+    let best = null;
+    let bestScore = Infinity;
+    for (const target of targets) {
+      if (target === current) continue;
+      const rect = target.getBoundingClientRect();
+      const dx = (rect.left + rect.right - origin.left - origin.right) / 2;
+      const dy = (rect.top + rect.bottom - origin.top - origin.bottom) / 2;
+      const forward = (horizontal ? dx : dy) * sign;
+      const sideways = Math.abs(horizontal ? dy : dx);
+      if (forward <= 1) continue;
+      const score = Math.hypot(dx, dy) + sideways * 3;
+      if (score < bestScore) { best = target; bestScore = score; }
+    }
+    if (best) focusElement(best);
+  }
+  function pollGamepad(time) {
+    const pads = [...(navigator.getGamepads?.() || [])].filter(pad => pad?.connected && pad.mapping === 'standard');
+    const pad = pads.find(pad => pad.buttons.some(button => button.pressed) || pad.axes.some(axis => Math.abs(axis) > .55)) ||
+      pads.find(pad => pad.index === activePad) || pads[0];
+    controls.hidden = pads.length === 0;
+    if (!pad || activePad !== pad.index) {
+      held = new Set();
+      repeatDirection = '';
+      activePad = pad?.index ?? null;
+    }
+    if (pad) {
+      const pressed = index => Boolean(pad.buttons[index]?.pressed);
+      const direction = pressed(12) ? 'up' : pressed(13) ? 'down' : pressed(14) ? 'left' : pressed(15) ? 'right' :
+        Math.abs(pad.axes[1] || 0) > .55 ? (pad.axes[1] < 0 ? 'up' : 'down') :
+        Math.abs(pad.axes[0] || 0) > .55 ? (pad.axes[0] < 0 ? 'left' : 'right') : '';
+      if (direction || pressed(0) || pressed(1)) document.body.classList.add('gamepad-mode');
+      if (direction && (direction !== repeatDirection || time >= repeatAt)) {
+        moveFocus(direction);
+        repeatAt = time + (direction !== repeatDirection ? 350 : 140);
+      }
+      repeatDirection = direction;
+      if (pressed(1) && !held.has(1)) {
+        document.querySelector('dialog[open]')?.close('cancel');
+      } else if (pressed(0) && !held.has(0)) {
+        const targets = focusTargets();
+        if (targets.includes(document.activeElement)) document.activeElement.click();
+        else if (targets[0]) focusElement(targets[0]);
+      }
+      held = new Set([0, 1].filter(pressed));
+    }
+    requestAnimationFrame(pollGamepad);
+  }
+  document.addEventListener('pointerdown', () => document.body.classList.remove('gamepad-mode'));
+  requestAnimationFrame(pollGamepad);
 </script>
 </html>
