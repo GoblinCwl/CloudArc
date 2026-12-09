@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>CloudArc · 云游戏库</title>
+<style>
+  :root {
+    color-scheme: dark;
+    font: 16px/1.5 system-ui, sans-serif;
+    color: #f0f4ff;
+    background: #0d1018;
+    --muted: #aab5ca;
+    --line: #30394c;
+    --accent: #bdf785;
+  }
+  *, *::before, *::after { box-sizing: border-box }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background: radial-gradient(ellipse at 85% 0%, #23354b 0%, transparent 54%),
+                radial-gradient(ellipse at 0% 45%, #172630 0%, transparent 45%);
+  }
+  main { max-width: 76rem; margin: auto; padding: clamp(1.25rem, 5vw, 4.5rem) }
+  header { display: flex; align-items: end; justify-content: space-between; flex-wrap: wrap; gap: 1.25rem; padding-bottom: 1.5rem; border-bottom: 1px solid var(--line) }
+  h1 { margin: 0; font-size: clamp(2.15rem, 5vw, 3.65rem); line-height: 1.12; letter-spacing: -.04em }
+  h2, p { margin: 0 }
+  #count { color: var(--muted); margin-top: .55rem }
+  #status:not(:empty) { margin-top: 1rem; color: var(--accent) }
+  #games { list-style: none; margin: 1.5rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(17rem, 100%), 1fr)); gap: 1rem }
+  .card { min-width: 0; border: 1px solid var(--line); border-radius: 1rem; background: #151c29; overflow: hidden }
+  .cover {
+    display: grid; min-height: 7.5rem; place-items: center; color: #edf5ff; font-size: 2.6rem; font-weight: 750;
+    background: radial-gradient(ellipse at top right, hsl(var(--hue) 50% 40%), transparent 75%),
+                linear-gradient(125deg, #222e45, hsl(var(--hue) 35% 22%));
+  }
+  .details { padding: 1rem }
+  .details h2 { font-size: 1.2rem; overflow-wrap: anywhere }
+  code { display: block; margin: .35rem 0 1rem; color: var(--muted); font-size: .85rem; overflow-wrap: anywhere }
+  .actions { display: flex; align-items: center; flex-wrap: wrap; gap: .45rem }
+  button, .play { display: inline-flex; min-height: 2.65rem; align-items: center; justify-content: center; border: 1px solid var(--line); border-radius: .65rem; padding: .5rem .8rem; background: #202a3b; color: inherit; font: inherit; text-decoration: none; cursor: pointer }
+  button:hover { background: #2a3950 }
+  .primary, .play { background: var(--accent); color: #17210e; border-color: transparent; font-weight: 700 }
+  .primary:hover, .play:hover { background: #d3ffa8 }
+  .play { margin-right: auto }
+  #empty { text-align: center; margin-top: 1.5rem; padding: clamp(2rem, 8vw, 5rem) 1rem; border: 1px dashed #43506a; border-radius: 1.15rem; background: #141e2b99 }
+  #empty p { color: var(--muted); margin: .55rem 0 1.3rem }
+  dialog { width: min(32rem, calc(100% - 2rem)); padding: 1.5rem; border: 1px solid #46536a; border-radius: 1.1rem; background: #192231; color: inherit; box-shadow: 0 1.5rem 5rem #0009 }
+  dialog::backdrop { background: #070a12bf }
+  form { display: grid; gap: .9rem }
+  label { display: grid; gap: .35rem; font-weight: 600 }
+  input { min-width: 0; width: 100%; border: 1px solid #47546a; background: #101724; color: inherit; border-radius: .6rem; padding: .65rem .75rem; font: inherit }
+  input::placeholder { color: #a4afc3 }
+  #form-error { min-height: 1.5em; color: #ffbec5 }
+  .footer { display: flex; justify-content: end; gap: .5rem }
+  :focus-visible { outline: 3px solid #c4aaff; outline-offset: 3px }
+</style>
+<main>
+  <header>
+    <div><h1>CloudArc</h1><p id="count"></p></div>
+    <button type="button" class="primary" data-add>＋ 添加游戏</button>
+  </header>
+  <p id="status" role="status"></p>
+  <section id="empty" hidden>
+    <h2>游戏库还是空的</h2>
+    <p>添加云游戏网址，就能在这里启动游戏。</p>
+    <button type="button" data-add>添加第一个游戏</button>
+  </section>
+  <ul id="games" aria-label="已保存的游戏"></ul>
+</main>
+<dialog id="dialog" aria-labelledby="editor-title">
+  <form id="editor">
+    <h2 id="editor-title">添加游戏</h2>
+    <label>游戏名称 <input name="title" required autofocus></label>
+    <label>游戏 ID <input name="gameId" pattern="[A-Za-z0-9_\-]+" placeholder="例如 lol" required></label>
+    <label>HTTPS 地址 <input name="address" type="url" placeholder="https://…" required></label>
+    <p id="form-error" role="alert"></p>
+    <div class="footer">
+      <button type="button" id="cancel">取消</button>
+      <button class="primary">保存游戏</button>
+    </div>
+  </form>
+</dialog>
+<!-- library-seed -->
+<script>
+  const key = 'cloud-game-shell.library.v1';
+  const status = document.querySelector('#status');
+  const list = document.querySelector('#games');
+  const form = document.querySelector('#editor');
+  const title = form.elements.title;
+  const gameId = form.elements.gameId;
+  const address = form.elements.address;
+  const validId = /^[A-Za-z0-9_-]+$/;
+  const dialog = document.querySelector('#dialog');
+  const formError = document.querySelector('#form-error');
+  let games = [];
+
+  function openEditor(game) {
+    form.reset();
+    formError.textContent = '';
+    gameId.readOnly = Boolean(game);
+    document.querySelector('#editor-title').textContent = game ? '编辑游戏' : '添加游戏';
+    if (game) {
+      title.value = game.title;
+      gameId.value = game.id;
+      address.value = game.url;
+    }
+    dialog.showModal();
+    title.focus();
+  }
+
+  document.querySelectorAll('[data-add]').forEach(button => {
+    button.onclick = () => openEditor();
+  });
+  document.querySelector('#cancel').onclick = () => dialog.close();
+
+  function httpsUrl(value) {
+    try {
+      const url = new URL(value);
+      return url.protocol === 'https:' && !url.username && !url.password ? url.href : '';
+    } catch {
+      return '';
+    }
+  }
+
+  function render() {
+    list.replaceChildren();
+    document.querySelector('#count').textContent = games.length + ' 款游戏';
+    document.querySelector('#empty').hidden = games.length > 0;
+    for (const game of games) {
+      const item = document.createElement('li');
+      item.className = 'card';
+      const cover = document.createElement('div');
+      cover.className = 'cover';
+      cover.setAttribute('aria-hidden', 'true');
+      cover.textContent = Array.from(game.title.trim())[0]?.toUpperCase() || '▶';
+      const hue = Array.from(game.id).reduce((sum, char) => (sum * 31 + char.charCodeAt(0)) % 360, 0);
+      cover.style.setProperty('--hue', hue);
+      const details = document.createElement('div');
+      details.className = 'details';
+      const heading = document.createElement('h2');
+      heading.textContent = game.title;
+      const flag = document.createElement('code');
+      flag.textContent = '--game=' + game.id;
+      const actions = document.createElement('div');
+      actions.className = 'actions';
+      const launch = document.createElement('a');
+      launch.href = game.url;
+      launch.className = 'play';
+      launch.textContent = '▶ 启动';
+      launch.setAttribute('aria-label', '启动 ' + game.title);
+      const edit = document.createElement('button');
+      edit.textContent = '编辑';
+      edit.onclick = () => openEditor(game);
+      const remove = document.createElement('button');
+      remove.textContent = '删除';
+      remove.onclick = () => {
+        if (confirm('删除「' + game.title + '」？')) save(games.filter(entry => entry.id !== game.id));
+      };
+      actions.append(launch, edit, remove);
+      details.append(heading, flag, actions);
+      item.append(cover, details);
+      list.append(item);
+    }
+  }
+
+  function save(entries) {
+    try {
+      localStorage.setItem(key, JSON.stringify(entries));
+      games = entries;
+      render();
+      status.textContent = '已保存。';
+      return true;
+    } catch {
+      status.textContent = '无法写入本地游戏列表。';
+      return false;
+    }
+  }
+
+  try {
+    const saved = localStorage.getItem(key);
+    const seed = document.querySelector('#library-seed');
+    const entries = JSON.parse(saved ?? seed?.textContent ?? '[]');
+    if (Array.isArray(entries)) {
+      games = entries.filter(game => game && typeof game.id === 'string' && validId.test(game.id) &&
+        typeof game.title === 'string' && httpsUrl(game.url));
+      if (saved === null && seed) localStorage.setItem(key, JSON.stringify(games));
+    }
+  } catch {
+    status.textContent = '无法读取本地游戏列表。';
+  }
+
+  const requested = new URLSearchParams(location.hash.slice(1)).get('game');
+  if (requested) {
+    const game = games.find(entry => entry.id === requested);
+    if (game) {
+      Promise.resolve(window.cloudArc?.setGameTitle(game.title))
+        .catch(() => {})
+        .finally(() => location.replace(httpsUrl(game.url)));
+    }
+    else status.textContent = '找不到游戏 ID：' + requested;
+  }
+
+  form.onsubmit = event => {
+    event.preventDefault();
+    const url = httpsUrl(address.value);
+    const id = gameId.value.trim();
+    const name = title.value.trim();
+    if (!url || !validId.test(id) || !name) {
+      formError.textContent = '请输入名称、有效的 ID 和 HTTPS 地址。';
+      return;
+    }
+    if (!gameId.readOnly && games.some(game => game.id === id)) {
+      formError.textContent = '这个游戏 ID 已经在使用，请换一个。';
+      return;
+    }
+    const entry = { id, title: name, url };
+    const next = games.some(game => game.id === id)
+      ? games.map(game => game.id === id ? entry : game)
+      : [...games, entry];
+    if (save(next)) dialog.close();
+    else formError.textContent = '无法写入本地游戏列表。';
+  };
+
+  render();
+</script>
+</html>

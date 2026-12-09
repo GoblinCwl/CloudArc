@@ -1,0 +1,13 @@
+{
+  "name": "cloudarc",
+  "version": "1.0.1",
+  "description": "Standalone cloud gaming web shell for Linux and Steam Deck",
+  "license": "MIT",
+  "main": "app/main.cjs",
+  "scripts": {
+    "start": "electron ."
+  },
+  "devDependencies": {
+    "electron": "45.6.1"
+  }
+}
