@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-labelledby="title">
+  <title id="title">CloudArc</title>
+  <defs>
+    <linearGradient id="tile" x2="1" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#213b49"/>
+      <stop offset="1" stop-color="#0d1525"/>
+    </linearGradient>
+    <linearGradient id="arc" x1="0" y1="1" x2="1" y2="0">
+      <stop stop-color="#71ead5"/>
+      <stop offset="1" stop-color="#c7ff8a"/>
+    </linearGradient>
+  </defs>
+  <rect x="16" y="16" width="480" height="480" rx="113" fill="url(#tile)" stroke="#3f6572" stroke-width="4"/>
+  <path d="M131 309a126 126 0 1 1 248 1" fill="none" stroke="#365363" stroke-width="27" stroke-linecap="round"/>
+  <path d="M131 309a126 126 0 0 1 189-133" fill="none" stroke="url(#arc)" stroke-width="27" stroke-linecap="round"/>
+  <path d="M220 202v115a11 11 0 0 0 17 9l103-58a11 11 0 0 0 0-19l-103-56a11 11 0 0 0-17 9z" fill="#eaffd6"/>
+  <circle cx="379" cy="310" r="13.5" fill="#71ead5"/>
+</svg>

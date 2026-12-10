@@ -4,6 +4,8 @@
 
 CloudArc 是一款以 Steam Deck 上的 SteamOS 为主要使用场景的独立云游戏应用，提供游戏库和原生全屏窗口。发行包为 Linux x64，内置 Electron 运行时。
 
+![exmaple](assets/example.png)
+
 ## 为什么做 CloudArc
 
 SteamDeck游玩一些需要反作弊（藤子等）的游戏时除非安装Windows系统，否则无望，于是使用云游戏方案，但是在玩云游戏时，即使切到全屏，画面上还是会冒出画中画按钮、「按 Esc 显示光标」一类的提示。尤其是需要锁定鼠标的游戏，刚进入串流就可能看到浏览器提示盖在画面上。我想让云游戏在 Steam Deck 上也能像普通游戏一样，从 Steam 点开就进入独立窗口，尽量少被浏览器界面打断。
